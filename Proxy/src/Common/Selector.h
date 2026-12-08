@@ -19,15 +19,14 @@ public:
     //一致性哈希
     InetAddress getNextServer(const std::string& key);
 private:
-    //配合写时复制使用
-    
     EventLoop *loop_;
+    //所有读写都必须持有 mutex_
     std::shared_ptr<ServerNodeList> serverGroup_;
     std::mutex mutex_;
     static std::atomic_int total_weight;
     static std::atomic_int failed_requests;
 
-    //哈希环
+    //哈希环（写时复制：读者在锁外持有快照，写者发现 use_count()>1 时先克隆再改）
     std::shared_ptr<std::map<size_t, InetAddress>> ring_;
 
     const int kVirtualNodes = 100;

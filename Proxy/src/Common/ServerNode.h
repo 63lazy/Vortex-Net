@@ -41,8 +41,9 @@ public:
 
     // 未来在这里增加“慢启动”逻辑
     int getEffectiveWeight() const;
-    //待 SWRR 算法用的临时变量（注意：这个变量由 Selector 线程独占，不需要 atomic）
-    int current_weight_{0}; 
+    //SWRR 算法用的动态权重累加器，共享可变状态
+    //Selector 并非线程独占（会被多个 IO 线程共享），因此对它的读写必须在加锁保护下进行
+    int current_weight_{0};
 private:
     InetAddress addr_;
     int weight_;
