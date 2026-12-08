@@ -168,6 +168,12 @@ private:
             std::string targetAddr=addr.toIpPort();
             
             auto remoteClientPtr = localPool->borrowConnection(targetAddr);
+            if(!remoteClientPtr){
+                //该后端节点连接数已达上限，回 503 截断（连接池满不记熔断失败）
+                conn->send("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                conn->shutdown();
+                return;
+            }
             //绑定熔断器状态回调（每个集群持有独立的 breaker）
             remoteClientPtr->setBackendStatusCallback([cluster = target_cluster](int status_code){
                 if(status_code>=200&&status_code<400){

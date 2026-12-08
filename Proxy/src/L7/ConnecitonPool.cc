@@ -19,7 +19,18 @@ ConnectionPool::RemoteClientPtr ConnectionPool::borrowConnection(const std::stri
         return client;
     }
 
-    // 没有空闲连接，创建新的RemoteClient
+    // 没有空闲连接，检查该后端节点的总连接数（空闲+忙）是否已达上限
+    size_t count = active_count_[targetNode];
+    if (count >= max_conns_)
+    {
+        // 已达上限，拒绝新建，由调用方回 503
+        return nullptr;
+    }
+
+    // 未达上限，同步预占 +1，避免异步建连窗口内超建
+    active_count_[targetNode] = count + 1;
+
+    // 创建新的RemoteClient
     // 从targetNode解析ip和port，格式: "ip:port"
     size_t colonPos = targetNode.rfind(':');
     std::string ip = "127.0.0.1";
@@ -40,6 +51,11 @@ ConnectionPool::RemoteClientPtr ConnectionPool::borrowConnection(const std::stri
         if(it!=this->idle_map_.end()){
             std::erase(it->second,removeptr);
         }
+        // 连接销毁（建连失败/异常断开/主动老化），回收预占的计数
+        auto cnt = this->active_count_.find(targetNode);
+        if(cnt != this->active_count_.end() && cnt->second > 0){
+            --cnt->second;
+        }
     });
     client->setReturnCallback([this,targetNode](const std::shared_ptr<RemoteClient>& returnptr){
         this->returnConnection(targetNode,returnptr);
@@ -57,14 +73,8 @@ void ConnectionPool::returnConnection(const std::string& targetAddr,
     remoteClient->setUnbusy();
     remoteClient->clearPendingBuffer();
 
+    //连接总数已在borrow阶段受限（active_count_ <= max_conns_），
+    //空闲数天然<=总数<= max_conns_，此处归还总是放回空闲池，无需再裁剪
     auto &vec = idle_map_[targetAddr];
-    if (vec.size() < max_conns_)
-    {
-        // 未达上限，归还到空闲池
-        vec.push_back(remoteClient);
-    }
-    // 达到上限则直接析构（remoteClient引用计数归零后自动销毁）
-    else{
-        remoteClient->forceclose();
-    }
+    vec.push_back(remoteClient);
 }

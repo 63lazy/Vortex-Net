@@ -22,8 +22,10 @@ public:
 private:
     
     EventLoop *loop_;
-    //每个节点的连接池
+    //每个节点的空闲连接池
     std::unordered_map<std::string,std::vector<RemoteClientPtr>> idle_map_;
+    //每个后端节点当前总连接数（空闲 + 忙）
+    std::unordered_map<std::string,size_t> active_count_;
 
-    size_t max_conns_ = 10; // 每个后端节点允许的最大空闲连接数
+    size_t max_conns_ = 10; // 每个后端节点允许的最大连接数（含空闲与忙）
 };  
